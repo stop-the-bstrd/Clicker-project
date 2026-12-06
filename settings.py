@@ -1,10 +1,22 @@
 """Game configuration: window, colors, upgrade definitions and cost scaling."""
 
-# Window
-WIDTH = 960
-HEIGHT = 600
+# Window. WIDTH/HEIGHT are the *reference* size the layout is designed for;
+# the actual window can be any resolution — everything scales from it.
+DEFAULT_WIDTH = 960
+DEFAULT_HEIGHT = 600
+WIDTH = DEFAULT_WIDTH
+HEIGHT = DEFAULT_HEIGHT
 FPS = 60
 TITLE = "Desktop Clicker"
+
+# Preset resolutions shown in the settings screen.
+RESOLUTION_PRESETS = [
+    (960, 600),
+    (1280, 800),
+    (1600, 900),
+    (1920, 1080),
+    (2560, 1440),
+]
 
 # Layout
 SIDE_PANEL_WIDTH = 300
