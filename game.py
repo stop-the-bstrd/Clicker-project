@@ -1,12 +1,14 @@
-"""Game state, UI and main loop."""
+"""Game state, UI and main loop. Layout scales to any window resolution."""
 import math
 import sys
 
 import pygame
 
 import settings as cfg
+import display_settings
 import savegame
 
+import os
 
 class UpgradeButton:
     """A purchasable upgrade button on the right panel."""
@@ -45,24 +47,35 @@ class UpgradeButton:
         surface.blit(price_surf, price_rect)
 
 
+class SimpleButton:
+    """A plain labeled button (used in the settings screen)."""
+
+    def __init__(self, rect: pygame.Rect, label: str):
+        self.rect = rect
+        self.label = label
+        self.hovered = False
+
+    def update_hover(self, mouse_pos) -> None:
+        self.hovered = self.rect.collidepoint(mouse_pos)
+
+    def draw(self, surface: pygame.Surface, font, color, hover_color) -> None:
+        fill = hover_color if self.hovered else color
+        pygame.draw.rect(surface, fill, self.rect, border_radius=8)
+        pygame.draw.rect(surface, cfg.ACCENT_COLOR, self.rect, 2, border_radius=8)
+        text = font.render(self.label, True, cfg.TEXT_COLOR)
+        surface.blit(text, text.get_rect(center=self.rect.center))
+
+
 class Game:
     def __init__(self):
         pygame.init()
-        self.screen = pygame.display.set_mode((cfg.WIDTH, cfg.HEIGHT))
+        width, height = display_settings.load_resolution()
+        self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
         pygame.display.set_caption(cfg.TITLE)
         self.clock = pygame.time.Clock()
         self.running = True
 
-        self.fonts = {
-            "balance_big": pygame.font.SysFont("arial", 44, bold=True),
-            "balance_label": pygame.font.SysFont("arial", 20),
-            "click_hint": pygame.font.SysFont("arial", 22, bold=True),
-            "section": pygame.font.SysFont("arial", 22, bold=True),
-            "button_title": pygame.font.SysFont("arial", 19, bold=True),
-            "small": pygame.font.SysFont("arial", 15),
-            "price": pygame.font.SysFont("arial", 18, bold=True),
-            "popup": pygame.font.SysFont("arial", 22, bold=True),
-        }
+        self._build_fonts_and_layout(width, height)
 
         # --- state (loaded or fresh) ---
         saved = savegame.load()
@@ -70,27 +83,109 @@ class Game:
         self.click_level = saved["click_level"] if saved else 0
         self.passive_level = saved["passive_level"] if saved else 0
 
-        # --- layout ---
-        panel_x = cfg.WIDTH - cfg.SIDE_PANEL_WIDTH
-        self.panel_rect = pygame.Rect(panel_x, cfg.BALANCE_BAR_HEIGHT,
-                                      cfg.SIDE_PANEL_WIDTH,
-                                      cfg.HEIGHT - cfg.BALANCE_BAR_HEIGHT)
-        self.click_center = (panel_x // 2, (cfg.HEIGHT + cfg.BALANCE_BAR_HEIGHT) // 2)
-        self.click_area_rect = pygame.Rect(0, 0, cfg.CLICK_AREA_RADIUS * 2,
-                                           cfg.CLICK_AREA_RADIUS * 2)
-        self.click_area_rect.center = self.click_center
-
-        btn_w = cfg.SIDE_PANEL_WIDTH - 32
-        row_h = 92
-        top = cfg.BALANCE_BAR_HEIGHT + 60
-        self.click_button = UpgradeButton(pygame.Rect(16, top, btn_w, row_h))
-        self.passive_button = UpgradeButton(
-            pygame.Rect(16, top + row_h + 16, btn_w, row_h))
-
         self.click_pressed = False
         self.floaters = []          # floating "+N" texts: [x, y, text, alpha, age]
         self.save_timer = 0.0
         self.passive_accumulator = 0.0
+
+        # --- settings screen ---
+        self.settings_open = False
+        self.settings_buttons = []
+        self._build_settings_buttons()
+
+	# --- skins ---
+	self.skin_images = self._load_skin_images()
+
+    def _load_skin_images(self) -> list[pygame.Surface]:
+	images = []
+	for skin in cfg.SKINS:
+	    path = os.path.join(cfg.SKIN_IMAGE_DIR, skin["image"])
+	    try:
+		image = pygame.image.load(path).convert_alpha()
+	    except (pygame.error, FileNotFoundError):
+		image = pygame.Surface((128, 128), pygae.SRCALPHA)
+		pygame.draw.circle(image, (120,120, 140), (64, 64), 56)
+		pygame.draw.circle(image, (30, 30, 40), (64, 64), 56, 4)
+	    images.append(image)
+	return images
+
+    # ---------------- layout / scaling ----------------
+
+    def _build_fonts_and_layout(self, width: int, height: int) -> None:
+        """(Re)create fonts and all rects for the given window size.
+
+        Everything is designed at the reference resolution and scaled by
+        a uniform factor so the UI keeps its proportions at any resolution.
+        """
+        self.window_size = (width, height)
+        self.scale = min(width / cfg.DEFAULT_WIDTH, height / cfg.DEFAULT_HEIGHT)
+        s = self.scale
+
+        def font_size(base: int) -> int:
+            return max(10, round(base * s))
+
+        self.fonts = {
+            "balance_big": pygame.font.SysFont("arial", font_size(44), bold=True),
+            "balance_label": pygame.font.SysFont("arial", font_size(20)),
+            "click_hint": pygame.font.SysFont("arial", font_size(22), bold=True),
+            "section": pygame.font.SysFont("arial", font_size(22), bold=True),
+            "button_title": pygame.font.SysFont("arial", font_size(19), bold=True),
+            "small": pygame.font.SysFont("arial", font_size(15)),
+            "price": pygame.font.SysFont("arial", font_size(18), bold=True),
+            "popup": pygame.font.SysFont("arial", font_size(22), bold=True),
+            "settings_title": pygame.font.SysFont("arial", font_size(28), bold=True),
+            "settings_button": pygame.font.SysFont("arial", font_size(20), bold=True),
+        }
+
+        # --- layout ---
+        self.side_panel_width = round(cfg.SIDE_PANEL_WIDTH * s)
+        self.balance_bar_height = round(cfg.BALANCE_BAR_HEIGHT * s)
+        self.click_radius = round(cfg.CLICK_AREA_RADIUS * s)
+
+        panel_x = width - self.side_panel_width
+        self.panel_rect = pygame.Rect(panel_x, self.balance_bar_height,
+                                      self.side_panel_width,
+                                      height - self.balance_bar_height)
+        self.click_center = (panel_x // 2,
+                             (height + self.balance_bar_height) // 2)
+        self.click_area_rect = pygame.Rect(0, 0, self.click_radius * 2,
+                                           self.click_radius * 2)
+        self.click_area_rect.center = self.click_center
+
+        btn_w = self.side_panel_width - round(32 * s)
+        row_h = round(92 * s)
+        top = self.balance_bar_height + round(60 * s)
+        self.click_button = UpgradeButton(pygame.Rect(round(16 * s), top, btn_w, row_h))
+        self.passive_button = UpgradeButton(
+            pygame.Rect(round(16 * s), top + row_h + round(16 * s), btn_w, row_h))
+
+        # Settings gear button in the top bar (top-right corner)
+        gear = round(36 * s)
+        self.settings_button = SimpleButton(
+            pygame.Rect(width - gear - round(16 * s),
+                        (self.balance_bar_height - gear) // 2, gear, gear),
+            "≡")
+
+    def _build_settings_buttons(self) -> None:
+        """Preset resolution buttons + Done button for the settings screen."""
+        s = self.scale
+        btn_w = round(280 * s)
+        btn_h = round(48 * s)
+        spacing = round(12 * s)
+        total_h = len(cfg.RESOLUTION_PRESETS) * btn_h \
+            + (len(cfg.RESOLUTION_PRESETS) - 1) * spacing \
+            + btn_h + spacing * 3
+        top = (self.window_size[1] - total_h) // 2
+
+        self.settings_buttons = []
+        y = top
+        for preset in cfg.RESOLUTION_PRESETS:
+            label = f"{preset[0]} x {preset[1]}"
+            self.settings_buttons.append(
+                SimpleButton(pygame.Rect(0, y, btn_w, btn_h), label))
+            y += btn_h + spacing
+        y += spacing * 2
+        self.done_button = SimpleButton(pygame.Rect(0, y, btn_w, btn_h), "Done")
 
     # ---------------- economy ----------------
 
@@ -120,22 +215,63 @@ class Game:
             self.passive_level += 1
             savegame.save(self.balance, self.click_level, self.passive_level)
 
+    # ---------------- settings screen ----------------
+
+    def apply_resolution(self, width: int, height: int) -> None:
+        """Switch the window to a new resolution and persist the choice."""
+        self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+        self._build_fonts_and_layout(width, height)
+        self._build_settings_buttons()
+        display_settings.save_resolution(width, height)
+
+    def open_settings(self) -> None:
+        self.settings_open = True
+
+    def close_settings(self) -> None:
+        self.settings_open = False
+
+    def _settings_rects(self) -> list[pygame.Rect]:
+        return [b.rect for b in self.settings_buttons]
+
     # ---------------- events ----------------
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.QUIT:
             self.running = False
+        elif event.type == pygame.VIDEORESIZE:
+            self._build_fonts_and_layout(event.w, event.h)
+            if self.settings_open:
+                self._build_settings_buttons()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            if self.click_area_rect.collidepoint(event.pos):
-                self.click_pressed = True
-                self.balance += self.per_click
-                self.spawn_floater(event.pos, f"+{self.per_click}")
-            elif self.click_button.rect.collidepoint(event.pos):
-                self.try_buy_click_upgrade()
-            elif self.passive_button.rect.collidepoint(event.pos):
-                self.try_buy_passive_upgrade()
+            if self.settings_open:
+                self._handle_settings_click(event.pos)
+            else:
+                self._handle_game_click(event.pos)
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.click_pressed = False
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            if self.settings_open:
+                self.close_settings()
+
+    def _handle_settings_click(self, pos) -> None:
+        for btn, preset in zip(self.settings_buttons, cfg.RESOLUTION_PRESETS):
+            if btn.rect.collidepoint(pos):
+                self.apply_resolution(*preset)
+                return
+        if self.done_button.rect.collidepoint(pos):
+            self.close_settings()
+
+    def _handle_game_click(self, pos) -> None:
+        if self.settings_button.rect.collidepoint(pos):
+            self.open_settings()
+        elif self.click_area_rect.collidepoint(pos):
+            self.click_pressed = True
+            self.balance += self.per_click
+            self.spawn_floater(pos, f"+{self.per_click}")
+        elif self.click_button.rect.collidepoint(pos):
+            self.try_buy_click_upgrade()
+        elif self.passive_button.rect.collidepoint(pos):
+            self.try_buy_passive_upgrade()
 
     def spawn_floater(self, pos, text: str) -> None:
         self.floaters.append([pos[0], pos[1] - 20, text, 255, 0.0])
@@ -151,6 +287,13 @@ class Game:
             self.passive_accumulator -= whole
 
         mouse_pos = pygame.mouse.get_pos()
+        if self.settings_open:
+            for btn in self.settings_buttons:
+                btn.update_hover(mouse_pos)
+            self.done_button.update_hover(mouse_pos)
+            return
+
+        self.settings_button.update_hover(mouse_pos)
         self.click_button.update_hover(mouse_pos)
         self.passive_button.update_hover(mouse_pos)
 
@@ -176,9 +319,9 @@ class Game:
         else:
             color = cfg.CLICK_AREA_COLOR
         pygame.draw.circle(self.screen, color, self.click_center,
-                           cfg.CLICK_AREA_RADIUS)
+                           self.click_radius)
         pygame.draw.circle(self.screen, cfg.TEXT_COLOR, self.click_center,
-                           cfg.CLICK_AREA_RADIUS, 3)
+                           self.click_radius, 3)
         label = self.fonts["click_hint"].render("CLICK ME!", True, cfg.TEXT_COLOR)
         self.screen.blit(label, label.get_rect(center=self.click_center))
 
@@ -186,7 +329,7 @@ class Game:
         pygame.draw.rect(self.screen, cfg.PANEL_COLOR, self.panel_rect)
 
         self.screen.blit(self.fonts["section"].render("UPGRADES", True, cfg.ACCENT_COLOR),
-                         (16, cfg.BALANCE_BAR_HEIGHT + 16))
+                         (round(16 * self.scale), self.balance_bar_height + round(16 * self.scale)))
 
         # Click upgrade button
         click_maxed = self.click_level >= cfg.MAX_CLICK_LEVEL
@@ -221,26 +364,32 @@ class Game:
                                  pprice, paffordable, passive_maxed)
 
     def draw(self, mouse_pos) -> None:
+        width, height = self.window_size
         self.screen.fill(cfg.BG_COLOR)
 
         # Balance bar at the top
-        bar = pygame.Rect(0, 0, cfg.WIDTH, cfg.BALANCE_BAR_HEIGHT)
+        bar = pygame.Rect(0, 0, width, self.balance_bar_height)
         pygame.draw.rect(self.screen, cfg.BAR_COLOR, bar)
-        pygame.draw.line(self.screen, cfg.ACCENT_COLOR, (0, cfg.BALANCE_BAR_HEIGHT),
-                         (cfg.WIDTH, cfg.BALANCE_BAR_HEIGHT), 2)
+        pygame.draw.line(self.screen, cfg.ACCENT_COLOR, (0, self.balance_bar_height),
+                         (width, self.balance_bar_height), 2)
+        center_x = (width - self.side_panel_width) // 2
         label = self.fonts["balance_label"].render("BALANCE", True, cfg.MUTED_TEXT_COLOR)
         value = self.fonts["balance_big"].render(f"{self.balance} $", True, cfg.TEXT_COLOR)
-        center_x = (cfg.WIDTH - cfg.SIDE_PANEL_WIDTH) // 2
-        self.screen.blit(label, label.get_rect(midtop=(center_x, 8)))
-        self.screen.blit(value, value.get_rect(midtop=(center_x, 26)))
+        self.screen.blit(label, label.get_rect(midtop=(center_x, round(8 * self.scale))))
+        self.screen.blit(value, value.get_rect(midtop=(center_x, round(26 * self.scale))))
 
         # Per-click / per-second stats under the balance
         stats = self.fonts["small"].render(
             f"+{self.per_click}/click   +{self.per_second}/sec", True, cfg.MUTED_TEXT_COLOR)
-        self.screen.blit(stats, stats.get_rect(midtop=(center_x, cfg.BALANCE_BAR_HEIGHT - 2)))
+        self.screen.blit(stats, stats.get_rect(
+            midtop=(center_x, self.balance_bar_height - round(2 * self.scale))))
 
         self.draw_click_area(mouse_pos)
         self.draw_panel(mouse_pos)
+
+        # Settings gear button
+        self.settings_button.draw(self.screen, self.fonts["settings_button"],
+                                  cfg.BUY_BUTTON_COLOR, cfg.BUY_BUTTON_AFFORDABLE_COLOR)
 
         # Floating "+N" texts
         for x, y, text, alpha, _ in self.floaters:
@@ -248,7 +397,29 @@ class Game:
             surf.set_alpha(alpha)
             self.screen.blit(surf, (x - surf.get_width() // 2, y))
 
+        if self.settings_open:
+            self.draw_settings()
+
         pygame.display.flip()
+
+    def draw_settings(self) -> None:
+        """Dimmed overlay with preset resolution buttons."""
+        overlay = pygame.Surface(self.window_size, pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 160))
+        self.screen.blit(overlay, (0, 0))
+
+        title = self.fonts["settings_title"].render("SETTINGS", True, cfg.ACCENT_COLOR)
+        self.screen.blit(title, title.get_rect(
+            midtop=(self.window_size[0] // 2,
+                    self.done_button.rect.top // 2 - title.get_height() // 2)))
+
+        for btn, preset in zip(self.settings_buttons, cfg.RESOLUTION_PRESETS):
+            current = preset == self.window_size
+            color = cfg.BUY_BUTTON_AFFORDABLE_COLOR if current else cfg.BUY_BUTTON_COLOR
+            hover = cfg.BUY_BUTTON_AFFORDABLE_HOVER_COLOR if current else cfg.BUY_BUTTON_AFFORDABLE_COLOR
+            btn.draw(self.screen, self.fonts["settings_button"], color, hover)
+        self.done_button.draw(self.screen, self.fonts["settings_button"],
+                              cfg.BUY_BUTTON_COLOR, cfg.BUY_BUTTON_AFFORDABLE_COLOR)
 
     # ---------------- loop ----------------
 

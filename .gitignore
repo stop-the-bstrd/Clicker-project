@@ -4,10 +4,10 @@ __pycache__/
 .venv/
 venv/
 
-# PyInstaller build artifacts
-build/
-dist/
-*.spec
+//# PyInstaller build artifacts
+//build/
+//dist/
+//*.spec
 
 # Game saves (local progress)
 saves/
