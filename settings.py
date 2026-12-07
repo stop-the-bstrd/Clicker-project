@@ -9,7 +9,6 @@ HEIGHT = DEFAULT_HEIGHT
 FPS = 60
 TITLE = "Desktop Clicker"
 
-# Preset resolutions shown in the settings screen.
 RESOLUTION_PRESETS = [
     (960, 600),
     (1280, 800),
@@ -19,7 +18,7 @@ RESOLUTION_PRESETS = [
 ]
 
 # Layout
-SIDE_PANEL_WIDTH = 300
+SIDE_PANEL_WIDTH = 220
 BALANCE_BAR_HEIGHT = 70
 CLICK_AREA_RADIUS = 120
 
@@ -38,42 +37,65 @@ BUY_BUTTON_AFFORDABLE_COLOR = (70, 130, 90)
 BUY_BUTTON_AFFORDABLE_HOVER_COLOR = (88, 155, 110)
 
 # Economy
-SAVE_INTERVAL = 5.0          # seconds between auto-saves
-PASSIVE_TICK_RATE = 10.0     # passive income applied this many times per second
+SAVE_INTERVAL = 5.0
+PASSIVE_TICK_RATE = 10.0
+MAX_MAIN_CLICK_LEVEL = 150
+MAX_MAIN_PASSIVE_LEVEL = 150
+# Compatibility names used by older callers.
+MAX_CLICK_LEVEL = MAX_MAIN_CLICK_LEVEL
+MAX_PASSIVE_LEVEL = MAX_MAIN_PASSIVE_LEVEL
+
+
+def _scaled_integer(value: float) -> int:
+    return max(1, int(value))
 
 
 def click_upgrade_cost(level: int) -> int:
-    """Cost of the NEXT click-power level, given the current level (0-based)."""
-    return int(25 * (1.6 ** level))
+    """Return the cost of the next click level, including infinite mode."""
+    level = max(0, int(level))
+    if level <= MAX_MAIN_CLICK_LEVEL:
+        return _scaled_integer(25 * (1.045 ** level))
+    main_cost = 25 * (1.045 ** MAX_MAIN_CLICK_LEVEL)
+    infinite_step = level - MAX_MAIN_CLICK_LEVEL
+    return _scaled_integer(main_cost * (1.12 ** infinite_step))
 
 
 def passive_upgrade_cost(level: int) -> int:
-    """Cost of the NEXT passive-income level, given the current level (0-based)."""
-    return int(50 * (1.7 ** level))
+    """Return the cost of the next passive level, including infinite mode."""
+    level = max(0, int(level))
+    if level <= MAX_MAIN_PASSIVE_LEVEL:
+        return _scaled_integer(50 * (1.05 ** level))
+    main_cost = 50 * (1.05 ** MAX_MAIN_PASSIVE_LEVEL)
+    infinite_step = level - MAX_MAIN_PASSIVE_LEVEL
+    return _scaled_integer(main_cost * (1.13 ** infinite_step))
 
 
-# Upgrade names for each level index (level 0 = base state before any purchase).
-CLICK_UPGRADE_NAMES = [
-    "Bare hands",
-    "Firm tap",
-    "Double click",
-    "Iron finger",
-    "Turbo click",
-    "Cyber finger",
-    "Quantum click",
-]
+def click_power(level: int) -> int:
+    """Return clicks gained per press at the given level."""
+    level = max(0, int(level))
+    if level <= MAX_MAIN_CLICK_LEVEL:
+        return 1 + level
+    return 1 + MAX_MAIN_CLICK_LEVEL + (level - MAX_MAIN_CLICK_LEVEL) * 2
 
-# Passive income per second, indexed by upgrade level (level 0 = no income).
-PASSIVE_INCOME_TABLE = [0, 3, 5, 10, 20, 40, 75]
-PASSIVE_UPGRADE_NAMES = [
-    "No income",
-    "Slow drip",
-    "Coin stream",
-    "Money flow",
-    "Gold river",
-    "Cash tycoon",
-    "Infinite vault",
-]
+
+def passive_income(level: int) -> int:
+    """Return passive income per second at the given level."""
+    level = max(0, int(level))
+    if level <= MAX_MAIN_PASSIVE_LEVEL:
+        return int(round(3 * (1.028 ** (level - 1)))) if level else 0
+    main_income = passive_income(MAX_MAIN_PASSIVE_LEVEL)
+    return main_income + (level - MAX_MAIN_PASSIVE_LEVEL) * max(1, main_income // 8)
+
+
+def click_upgrade_name(level: int) -> str:
+    """Return a stable display name for any active upgrade level."""
+    level = max(0, int(level))
+    if level == 0:
+        return "Bare hands"
+    if level <= MAX_MAIN_CLICK_LEVEL:
+        return f"Click training {level}"
+    return f"Infinite click mastery {level - MAX_MAIN_CLICK_LEVEL}"
+
 
 MAX_CLICK_LEVEL = len(CLICK_UPGRADE_NAMES) - 1
 MAX_PASSIVE_LEVEL = len(PASSIVE_INCOME_TABLE) - 1
