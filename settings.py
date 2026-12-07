@@ -97,11 +97,22 @@ def click_upgrade_name(level: int) -> str:
     return f"Infinite click mastery {level - MAX_MAIN_CLICK_LEVEL}"
 
 
-def passive_upgrade_name(level: int) -> str:
-    """Return a stable display name for any passive upgrade level."""
-    level = max(0, int(level))
-    if level == 0:
-        return "No income"
-    if level <= MAX_MAIN_PASSIVE_LEVEL:
-        return f"Income system {level}"
-    return f"Infinite income core {level - MAX_MAIN_PASSIVE_LEVEL}"
+MAX_CLICK_LEVEL = len(CLICK_UPGRADE_NAMES) - 1
+MAX_PASSIVE_LEVEL = len(PASSIVE_INCOME_TABLE) - 1
+
+# Skins
+import os
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+SKIN_IMAE_DIR = os.path.join(BASE_DIR, "assets", "skins")
+SKINS = [
+	{"id": "skin_1", "name": "Skin 1", "price": 10000, "image": "skin_1.png"}
+	{"id": "skin_2", "name": "Skin 2", "price": 50000, "image": "skin_2.png"}
+	{"id": "skin_3", "name": "Skin 3", "price": 150000, "image": "skin_3.png"}
+	{"id": "skin_4", "name": "Skin 4", "price": 300000, "image": "skin_4.png"}
+	{"id": "skin_5", "name": "Skin 5", "price": 700000, "image": "skin_5.png"}
+	{"id": "skin_6", "name": "Skin 6", "price": 1000000, "image": "skin_6.png"}
+	{"id": "skin_7", "name": "Skin 7", "price": 2000000, "image": "skin_7.png"}
+	{"id": "skin_8", "name": "Skin 8", "price": 5000000, "image": "skin_8.png"}
+	{"id": "skin_9", "name": "Skin 9", "price": 100000000, "image": "skin_9.png"}
+	{"id": "skin_10", "name": "skin 10", "price": 100000000000, "image": "skin_10.png"}
+]
