@@ -180,6 +180,7 @@ class Game:
 	    self.skin_image_surfaces.append(
 		self._fit_image(image, skin_size - round(10 * s))
 	    )
+
         # Settings gear button in the top bar (top-right corner)
         gear = round(36 * s)
         self.settings_button = SimpleButton(
@@ -379,6 +380,16 @@ class Game:
 		4,
 	    )
 
+        if self.click_pressed:
+            color = cfg.CLICK_AREA_PRESSED_COLOR
+        elif hovered:
+            color = cfg.CLICK_AREA_HOVER_COLOR
+        else:
+            color = cfg.CLICK_AREA_COLOR
+        pygame.draw.circle(self.screen, color, self.click_center,
+                           self.click_radius)
+        pygame.draw.circle(self.screen, cfg.TEXT_COLOR, self.click_center,
+                           self.click_radius, 3)
         label = self.fonts["click_hint"].render("CLICK ME!", True, cfg.TEXT_COLOR)
         self.screen.blit(label, label.get_rect(center=self.click_center))
 
