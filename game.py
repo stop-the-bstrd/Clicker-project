@@ -78,9 +78,9 @@ class Game:
 
         # --- state (loaded or fresh) ---
         saved = savegame.load()
-        self.balance = saved["balance"] if saved else 0
-        self.click_level = saved["click_level"] if saved else 0
-        self.passive_level = saved["passive_level"] if saved else 0
+        self.balance = max(0, saved["balance"]) if saved else 0
+        self.click_level = max(0, saved["click_level"]) if saved else 0
+        self.passive_level = max(0, saved["passive_level"]) if saved else 0
 
         self.click_pressed = False
         self.floaters = []          # floating "+N" texts: [x, y, text, alpha, age]
@@ -121,26 +121,34 @@ class Game:
         }
 
         # --- layout ---
-        self.side_panel_width = round(cfg.SIDE_PANEL_WIDTH * s)
+        self.side_panel_width = max(170, round(cfg.SIDE_PANEL_WIDTH * s))
         self.balance_bar_height = round(cfg.BALANCE_BAR_HEIGHT * s)
-        self.click_radius = round(cfg.CLICK_AREA_RADIUS * s)
+        available_height = max(180, height - self.balance_bar_height)
+        self.click_radius = min(round(cfg.CLICK_AREA_RADIUS * s),
+                                max(55, available_height // 3))
 
-        panel_x = width - self.side_panel_width
+        panel_x = 0
         self.panel_rect = pygame.Rect(panel_x, self.balance_bar_height,
                                       self.side_panel_width,
                                       height - self.balance_bar_height)
-        self.click_center = (panel_x // 2,
-                             (height + self.balance_bar_height) // 2)
+        center_x = width // 2
+        center_y = self.balance_bar_height + available_height // 2
+        min_center_x = self.side_panel_width + self.click_radius + round(24 * s)
+        if center_x < min_center_x:
+            center_x = min_center_x
+        if center_x + self.click_radius > width:
+            center_x = max(self.click_radius, width - self.click_radius)
+        self.click_center = (center_x, center_y)
         self.click_area_rect = pygame.Rect(0, 0, self.click_radius * 2,
                                            self.click_radius * 2)
         self.click_area_rect.center = self.click_center
 
-        btn_w = self.side_panel_width - round(32 * s)
-        row_h = round(92 * s)
-        top = self.balance_bar_height + round(60 * s)
-        self.click_button = UpgradeButton(pygame.Rect(round(16 * s), top, btn_w, row_h))
+        btn_w = self.side_panel_width - round(20 * s)
+        row_h = max(58, round(68 * s))
+        top = self.balance_bar_height + round(20 * s)
+        self.click_button = UpgradeButton(pygame.Rect(round(10 * s), top, btn_w, row_h))
         self.passive_button = UpgradeButton(
-            pygame.Rect(round(16 * s), top + row_h + round(16 * s), btn_w, row_h))
+            pygame.Rect(round(10 * s), top + row_h + round(12 * s), btn_w, row_h))
 
         # Settings gear button in the top bar (top-right corner)
         gear = round(36 * s)
@@ -174,15 +182,30 @@ class Game:
 
     @property
     def per_click(self) -> int:
-        return self.click_level + 1
+        return cfg.click_power(self.click_level)
 
     @property
     def per_second(self) -> int:
-        return cfg.PASSIVE_INCOME_TABLE[self.passive_level]
+        return cfg.passive_income(self.passive_level)
+
+    @staticmethod
+    def format_number(value: int) -> str:
+        value = int(value)
+        if abs(value) < 10000:
+            return str(value)
+        suffixes = ("K", "M", "B", "T", "Qa", "Qi")
+        amount = float(value)
+        for suffix in suffixes:
+            amount /= 1000
+            if abs(amount) < 1000:
+                return f"{amount:.1f}{suffix}"
+        return f"{amount:.1e}"
+
+    @staticmethod
+    def progression_label(level: int, main_limit: int) -> str:
+        return "MAIN" if level <= main_limit else "INFINITE"
 
     def try_buy_click_upgrade(self) -> None:
-        if self.click_level >= cfg.MAX_CLICK_LEVEL:
-            return
         cost = cfg.click_upgrade_cost(self.click_level)
         if self.balance >= cost:
             self.balance -= cost
@@ -190,8 +213,6 @@ class Game:
             savegame.save(self.balance, self.click_level, self.passive_level)
 
     def try_buy_passive_upgrade(self) -> None:
-        if self.passive_level >= cfg.MAX_PASSIVE_LEVEL:
-            return
         cost = cfg.passive_upgrade_cost(self.passive_level)
         if self.balance >= cost:
             self.balance -= cost
@@ -315,36 +336,25 @@ class Game:
                          (round(16 * self.scale), self.balance_bar_height + round(16 * self.scale)))
 
         # Click upgrade button
-        click_maxed = self.click_level >= cfg.MAX_CLICK_LEVEL
-        name = cfg.CLICK_UPGRADE_NAMES[self.click_level]
-        if click_maxed:
-            detail = f"+{self.per_click} per click (MAX)"
-            price_text = "MAX"
-            affordable = False
-        else:
-            cost = cfg.click_upgrade_cost(self.click_level)
-            next_name = cfg.CLICK_UPGRADE_NAMES[self.click_level + 1]
-            detail = f"+{self.per_click} per click -> {next_name}: +{self.per_click + 1}"
-            price_text = f"{cost} $"
-            affordable = self.balance >= cost
-        self.click_button.draw(self.screen, self.fonts, name, detail,
-                               price_text, affordable, click_maxed)
+        click_cost = cfg.click_upgrade_cost(self.click_level)
+        click_name = cfg.click_upgrade_name(self.click_level)
+        click_next = cfg.click_power(self.click_level + 1)
+        click_detail = (f"Lv {self.click_level} {self.progression_label(self.click_level, cfg.MAX_MAIN_CLICK_LEVEL)} "
+                        f"+{self.per_click} -> +{click_next}")
+        self.click_button.draw(
+            self.screen, self.fonts, click_name, click_detail,
+            f"{self.format_number(click_cost)} $", self.balance >= click_cost, False)
 
         # Passive upgrade button
-        passive_maxed = self.passive_level >= cfg.MAX_PASSIVE_LEVEL
-        pname = cfg.PASSIVE_UPGRADE_NAMES[self.passive_level]
-        if passive_maxed:
-            pdetail = f"+{self.per_second}/sec (MAX)"
-            pprice = "MAX"
-            paffordable = False
-        else:
-            pcost = cfg.passive_upgrade_cost(self.passive_level)
-            pnext = cfg.PASSIVE_INCOME_TABLE[self.passive_level + 1]
-            pdetail = f"+{self.per_second}/sec -> +{pnext}/sec"
-            pprice = f"{pcost} $"
-            paffordable = self.balance >= pcost
-        self.passive_button.draw(self.screen, self.fonts, pname, pdetail,
-                                 pprice, paffordable, passive_maxed)
+        passive_cost = cfg.passive_upgrade_cost(self.passive_level)
+        passive_name = cfg.passive_upgrade_name(self.passive_level)
+        passive_next = cfg.passive_income(self.passive_level + 1)
+        passive_detail = (f"Lv {self.passive_level} {self.progression_label(self.passive_level, cfg.MAX_MAIN_PASSIVE_LEVEL)} "
+                          f"+{self.format_number(self.per_second)}/s -> "
+                          f"+{self.format_number(passive_next)}/s")
+        self.passive_button.draw(
+            self.screen, self.fonts, passive_name, passive_detail,
+            f"{self.format_number(passive_cost)} $", self.balance >= passive_cost, False)
 
     def draw(self, mouse_pos) -> None:
         width, height = self.window_size
