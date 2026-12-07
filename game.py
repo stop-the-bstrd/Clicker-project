@@ -83,6 +83,11 @@ class Game:
         self.click_level = saved["click_level"] if saved else 0
         self.passive_level = saved["passive_level"] if saved else 0
 
+	# --- skin shop state ---
+	self.owned_skins = ["skin_1"]
+	self.selected_skins = "skin_1"
+	self.skin_buttons = []
+
         self.click_pressed = False
         self.floaters = []          # floating "+N" texts: [x, y, text, alpha, age]
         self.save_timer = 0.0
@@ -173,6 +178,20 @@ class Game:
         self.click_button = UpgradeButton(pygame.Rect(round(16 * s), top, btn_w, row_h))
         self.passive_button = UpgradeButton(
             pygame.Rect(round(16 * s), top + row_h + round(16 * s), btn_w, row_h))
+	self.skin_buttons = []
+	sin_size = round(72 * s)
+	skin_gap = round(12 * s)
+	skin_top = self.passive_button.rect.bottom + round(28 * s)
+	for index in range(len(cfg.SKINS)):
+	    col - index % 2
+	    row = index // 2
+	    x = self.panel_rect.x + round(16 * s) + col * (skin_size + skin_gap)
+	    y = skin_top + row * (skin_sixe + skin_gap)
+	    self.skin_buttons.append({
+		"index": index,
+		"rect": pygame.Rect(x, y, skin_size, skin_size),
+		"hovered": False,
+	    })
 	self.ski_buttons
 	skin_size = round(64 * s)
 	self.skin_image_surfaces = []
@@ -298,6 +317,9 @@ class Game:
     def _handle_game_click(self, pos) -> None:
         if self.settings_button.rect.collidepoint(pos):
             self.open_settings()
+	for skin_button in self.skin_buttons:
+	    if ski_utton["rect"].collidepoint(pos):
+		self.try_buy_or_select_skin(skin_button["index"])
         elif self.click_area_rect.collidepoint(pos):
             self.click_pressed = True
             self.balance += self.per_click
@@ -306,10 +328,7 @@ class Game:
             self.try_buy_click_upgrade()
         elif self.passive_button.rect.collidepoint(pos):
             self.try_buy_passive_upgrade()
-    for skin_button in self.skin_buttons:
-	if skin_button["rect"].collidepoint(pos):
-	    self.try_buy_or_select_skin(skin_button["index"])
-	    return
+ 	    return
 
     def spawn_floater(self, pos, text: str) -> None:
         self.floaters.append([pos[0], pos[1] - 20, text, 255, 0.0])
@@ -334,6 +353,9 @@ class Game:
         self.settings_button.update_hover(mouse_pos)
         self.click_button.update_hover(mouse_pos)
         self.passive_button.update_hover(mouse_pos)
+
+	for skin_button in self.skin_buttons:
+	    skin_buttons["hovered"] = skin_button["rect"].collidepoint(mouse_pos)
 
         for f in self.floaters:
             f[4] += dt
@@ -430,6 +452,44 @@ class Game:
             paffordable = self.balance >= pcost
         self.passive_button.draw(self.screen, self.fonts, pname, pdetail,
                                  pprice, paffordable, passive_maxed)
+	self.draw_skin_shop(mouse_pos)
+
+    s = self.scale
+    title_x = self.panel_rect.x + round(16 * s)
+    title_y = self.passive_utton.rect.bottom + round(10 * s)
+    title = self.fonts["section"].render("SKINS", True, cfg.ACCENT_COLOR)
+    self.screen.blit(title, (title_x, title_y))
+    for button in self.skin_buttons:
+	index = button["index"]
+	skin = cfg.SKINS[index]
+	rect = button["rect"]
+	owned = skin["id"] in self.owned_skins
+	selected = self.selected_skin == skin["id"]
+	border = cfg.ACCENT_COLOR if selected else cfg.MUTED_TEXT_COLOR
+	pygame.draw.rect(self.screen, cfg.RANEL_COLOR, rect, border_radius=10)
+	pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
+
+	preview_color = (90, 170, 155) if index == 0 else (140, 140, 170)
+	pygame.draw.circle(
+	    self.screen,
+	    preview_color,
+	    rect_center,
+	    round(rect.width * 0.28),
+	)
+	if not owned:
+	    price = self.fonts["small"].render(
+		f"{skin['price']} $",
+		True,
+		cfg.TEXT_COLOR,
+	    )
+	    self.screen.blit(
+		price,
+		price.get_rect(midbottom=(rect.centerx, rect.bottom - 4)),
+	    )
+	if button["hovered"]:
+	    overlay = pygame.Surface(rect.size, pygame.SRCALPHA)
+	    overlay.fill((255, 255, 255, 35))
+	    self.screen.blit(overlay, rect.topleft)
 
     def draw_skin_shop(self, mouse_pos) -> None:
 	s = self.scale
