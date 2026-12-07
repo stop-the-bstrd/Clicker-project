@@ -109,6 +109,21 @@ class Game:
 	    images.append(image)
 	return images
 
+    def _fit_image(
+	self,
+	image: pygame.Surface,
+	max_size: int,
+    ) -> pygame.Surface:
+	width, height = image.get_size()
+	if width <= 0 or height <= 0:
+	    return pygame.Surface((max_size, max_size). pygame.SRCALPHA)
+	scale = min(max_size / width, max_size / height)
+	new_size = (
+	    max(1, round(width * scale)),
+	    max(1, round(height * scale)),
+	}
+	return pygame.transform.smoothscale(image, new_size)
+
     # ---------------- layout / scaling ----------------
 
     def _build_fonts_and_layout(self, width: int, height: int) -> None:
@@ -158,7 +173,13 @@ class Game:
         self.click_button = UpgradeButton(pygame.Rect(round(16 * s), top, btn_w, row_h))
         self.passive_button = UpgradeButton(
             pygame.Rect(round(16 * s), top + row_h + round(16 * s), btn_w, row_h))
-
+	self.ski_buttons
+	skin_size = round(64 * s)
+	self.skin_image_surfaces = []
+	for image in self.skin_images:
+	    self.skin_image_surfaces.append(
+		self._fit_image(image, skin_size - round(10 * s))
+	    )
         # Settings gear button in the top bar (top-right corner)
         gear = round(36 * s)
         self.settings_button = SimpleButton(
@@ -214,6 +235,18 @@ class Game:
             self.balance -= cost
             self.passive_level += 1
             savegame.save(self.balance, self.click_level, self.passive_level)
+
+    def try_buy_or_select_skin(self, index: int) -> None:
+	skin = cfg.SKINS[index]
+	if skin["id"] in self.owned_skins:
+	    self.selected_skin = skin["id"]
+	    self.save_all()
+	    return
+	if self.balance >= skin["price"]:
+	    self.balance -= skin["price"]
+	    self.owned_skins.append(skin["id"])
+	    self.selected_skin = skin["id"]
+	    self.save_all()
 
     # ---------------- settings screen ----------------
 
@@ -272,6 +305,10 @@ class Game:
             self.try_buy_click_upgrade()
         elif self.passive_button.rect.collidepoint(pos):
             self.try_buy_passive_upgrade()
+    for skin_button in self.skin_buttons:
+	if skin_button["rect"].collidepoint(pos):
+	    self.try_buy_or_select_skin(skin_button["index"])
+	    return
 
     def spawn_floater(self, pos, text: str) -> None:
         self.floaters.append([pos[0], pos[1] - 20, text, 255, 0.0])
@@ -312,16 +349,36 @@ class Game:
 
     def draw_click_area(self, mouse_pos) -> None:
         hovered = self.click_area_rect.collidepoint(mouse_pos)
-        if self.click_pressed:
-            color = cfg.CLICK_AREA_PRESSED_COLOR
-        elif hovered:
-            color = cfg.CLICK_AREA_HOVER_COLOR
-        else:
-            color = cfg.CLICK_AREA_COLOR
-        pygame.draw.circle(self.screen, color, self.click_center,
-                           self.click_radius)
-        pygame.draw.circle(self.screen, cfg.TEXT_COLOR, self.click_center,
-                           self.click_radius, 3)
+        skin_index = next(
+	    (
+		index
+		for index, skin in enumerate(cfg.SKINS)
+		if skin["id"] == self.selected_skin
+	    ),
+	    0,
+	)
+	image = self.skin_images[skin_index]
+	scaled = self._fit_image(
+	    image,
+	    round(self.click_radius * 2 * 0.92),
+	)
+	if self.click_pressed:
+	    pygame.draw.circle(
+		self.screen,
+		cfg.CLICK_AREA_HOVER_COLOR,
+		self.click_center,
+		self.click_radius,
+		4,
+	    )
+	elif hovered:
+	    pygame.draw.circle(
+		self.screen,
+		cfg.CLICK_AREA_HOVER_COLOR,
+		self.click_center,
+		self.click_radius,
+		4,
+	    )
+
         label = self.fonts["click_hint"].render("CLICK ME!", True, cfg.TEXT_COLOR)
         self.screen.blit(label, label.get_rect(center=self.click_center))
 
@@ -362,6 +419,37 @@ class Game:
             paffordable = self.balance >= pcost
         self.passive_button.draw(self.screen, self.fonts, pname, pdetail,
                                  pprice, paffordable, passive_maxed)
+
+    def draw_skin_shop(self, mouse_pos) -> None:
+	s = self.scale
+	x = self.panel_rect.x + round(16 * s)
+	y = self.passive_button.rect.bottom + round(24 * s)
+	title = self.fonts["section"].render("SKINS", True. cfg.ACCENT_COLOR)
+	self.screen.blit(title,, (x, y))
+	for button in sekf.skin_buttons:
+	    index = button["index"]
+	    skin = cfg.SKINS[index]
+	    rect = button["rect"]
+	    owned = skin["id"] in self.owned_skins
+	    selected = self.selected_skin == ski["id"]
+	    border = cfg.ACCENT_COLOR if selected else cfg.MUTED_TEXT_COLOR
+	    pygame.draw.rect(self.screen, cfg.PANEL_COLOR, rect, border_radius=10)
+	    pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
+	    image = self.sin_image_surfaces[index]
+	    image_rect = image.get_rect(center=rect.center)
+	    self.screen.blit(image, image_rect)
+	    if not owned:
+		price = self.fonts["small"].render(
+		    f"{skin['price']} $", True, cfg.TEXT_COLOR
+		    )
+		    self.screen.blit(
+			price,
+			price.get_rect(midbottom=(rect.centerx, rect.bottom - 3)),
+		    )
+		    if button["hovered"]:
+			overlay = pygame.Surface(rect.size, pygame.SRCALPHA)
+			overlay.fill((255, 255, 255, 35))
+			self.screen.blit(overlay, rect.topleft)
 
     def draw(self, mouse_pos) -> None:
         width, height = self.window_size
