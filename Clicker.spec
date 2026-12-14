@@ -3,7 +3,7 @@
 
 a = Analysis(
     ['main.py'],
-    pathex=[],
+    pathex=[r'C:\Users\Юлия\Clicker-project'],
     binaries=[],
     datas=[],
     hiddenimports=[],
